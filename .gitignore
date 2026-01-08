@@ -1,0 +1,9 @@
+# Environment variables
+.env
+
+# Docker volumes / runtime data
+**/data/
+**/volumes/
+
+# Logs
+**/*.log
