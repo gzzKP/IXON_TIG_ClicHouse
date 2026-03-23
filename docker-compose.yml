@@ -42,6 +42,18 @@ services:
       - ./telegraf/telegraf.conf:/etc/telegraf/telegraf.conf
     restart: unless-stopped
 
+  influxdb3-explorer:
+    container_name: influxdb3-explorer
+    image: influxdata/influxdb3-ui:latest
+    ports:
+      - "8888:80"
+    environment:
+      - INFLUXDB3_EXPLORER_BACKEND_URL=http://influxdb3-core:8181
+    depends_on:
+      influxdb3-core:
+        condition: service_healthy
+    restart: unless-stopped
+
   grafana:
     image: grafana/grafana
     ports:
