@@ -1,88 +1,233 @@
-# Modern TIG Stack for InfluxDB 3
+# IXON → TIG Stack with InfluxDB 3 Explorer
 
-TIG Stack is an arconym for the following three open source technologoies that seamless work togther to collect, store, analyze and monitor real time data from almost anything such as servers, APIs, IoT devices or even your smart coffee machine!
+Industrial IoT data pipeline that collects PLC data from IXON Fleet Manager via MQTT, stores it in InfluxDB 3, and visualizes it in Grafana and InfluxDB 3 Explorer.
 
-1. **T**elegraf to collect system metrics and write to InflxDB
-2. **I**nfluxDB 3 (Core or Enterprise version) as the timeseries database
-3. **G**rafana as the data visualization tool that frequently queries metrics from InfluxDB 3 tables.
+---
 
-![TIG Stack](https://github.com/InfluxCommunity/TIG-Stack-using-InfluxDB-3-Core/blob/main/TIG.drawio-4.png)
+## Architecture
 
-## Pre-requisite:
+```mermaid
+flowchart LR
+    subgraph FIELD["Field Layer"]
+        PLC["CompactLogix PLC\n192.168.35.43:44818\nEtherNet/IP"]
+    end
 
-1. Docker should be installed on your local machine. We will rely on the [docker-compose.yaml](docker-compose.yml) file to configure and install Telegraf, InfluxDB 3 Core/Enteprise and Grafana docker images.
-2. Git for version control (optional)
-3. Editor
+    subgraph IXON["IXON Fleet Manager"]
+        DS["Data Source\nCompactLogixTelegraf\nTags: Corriente, Estatus,\nVariador, FocoActivado"]
+    end
 
-# Steps:
+    subgraph BROKER["Cloud MQTT Broker"]
+        EMQX["EMQX Cloud\nssl://...emqxsl.com:8883\nTopic: ixon/compactlogix/test_emqx/"]
+    end
 
-## 1. Clone the repository
-```sh
-git clone https://github.com/InfluxCommunity/TIG-Stack-using-InfluxDB-3.git
-cd TIG-Stack-using-InfluxDB-3
+    subgraph DOCKER["Docker Stack"]
+        TEL["Telegraf\nMQTT Consumer +\nSystem Metrics\nXPath JSON parser\nStarlark processor"]
+        IDB["InfluxDB 3 Core\n:8181\nTables: ixon_data\nixon_errors, cpu,\nmem, disk..."]
+        EXP["InfluxDB 3 Explorer\n:8888\nSQL queries\nDashboards\nCode snippets"]
+        GRF["Grafana\n:3000\nDashboards\nAlerting"]
+    end
+
+    PLC -->|"EtherNet/IP polling\nevery 10s"| DS
+    DS -->|"MQTT publish\nJSON payload"| EMQX
+    EMQX -->|"MQTT subscribe\nQoS 1"| TEL
+    TEL -->|"influxdb_v2\nHTTP write"| IDB
+    IDB --> EXP
+    IDB --> GRF
 ```
 
-## 2. Start InfluxDB 3 
+---
 
-InfluxDB 3 Core & Generate Opreator Token
+## Data Flow Detail
+
+| Stage | Component | Protocol | Detail |
+|-------|-----------|----------|--------|
+| 1 | IXON Fleet Manager | EtherNet/IP | Polls CompactLogix PLC at `192.168.35.43:44818` every 10 seconds |
+| 2 | EMQX Cloud Broker | MQTT over SSL (8883) | IXON publishes tag data as JSON to `ixon/compactlogix/test_emqx/` |
+| 3 | Telegraf | MQTT Consumer | Subscribes to topic, parses `xpath_json`, routes errors via Starlark processor |
+| 4 | InfluxDB 3 Core | HTTP API (8181) | Stores data in `local_system` database — tables: `ixon_data`, `ixon_errors`, `cpu`, `mem`, `disk`... |
+| 5a | InfluxDB 3 Explorer | HTTP (8888) | SQL query interface, schema browser, code snippet generator |
+| 5b | Grafana | HTTP (3000) | Real-time dashboards, alerting |
+
+---
+
+## IXON Tags
+
+The following tags are logged from the CompactLogix PLC every 10 seconds:
+
+| Tag Name | Identifier | Type | Description |
+|----------|-----------|------|-------------|
+| Corriente1 | corriente-1 | Float32 | Current sensor 1 |
+| Corriente2 | corriente-2 | Float32 | Current sensor 2 |
+| Estatus | estatus | String | Machine status |
+| FocoActivado1 | foco-activado-1 | Boolean | Focus/light activated 1 |
+| FocoActivado2 | foco-activado-2 | Boolean | Focus/light activated 2 |
+| String1 | string-1 | String | Generic string tag |
+| Variador1 | variador-1 | Int16 | Variable frequency drive 1 |
+| Variador2 | variador-2 | Int16 | Variable frequency drive 2 |
+
+---
+
+## Screenshots
+
+### IXON Fleet Manager — Data Source Configuration
+![IXON Data Source](docs/ixon-datasource.png)
+
+### IXON Fleet Manager — Tags
+![IXON Tags](docs/ixon-tags.png)
+
+### Grafana Dashboard
+![Grafana Dashboard](docs/grafana-dashboard.png)
+
+### InfluxDB 3 Explorer — Data Explorer
+![InfluxDB 3 Explorer](docs/influxdb-explorer.png)
+
+### InfluxDB 3 Explorer — Generated Code Snippets
+![InfluxDB 3 Explorer Code Snippets](docs/influxdb-explorer-snippets.png)
+
+---
+
+## Prerequisites
+
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) installed and running
+- IXON Fleet Manager account with a device configured
+- EMQX Cloud account (or any MQTT broker)
+- Git (optional)
+
+---
+
+## Setup
+
+### 1. Clone the repository
 
 ```sh
-docker-compose up -d influxdb3-core
-docker-compose exec influxdb3-core influxdb3 create token --admin
+git clone https://github.com/gzzKP/IXON_TIG_ClicHouse.git
+cd IXON_TIG_ClicHouse
 ```
 
-## 3. Update .env file
+### 2. Generate the InfluxDB admin token
 
-Open [.env](.env) file and paste the token string for "INFLUXDB_TOKEN" enviornment variable.
-
-## 4. Start the remaining services of the TIG Stack in Docker
-
-**First make sure Docker application is up and running on your local machine.
-**
-```sh
-docker-compose up -d telegraf
-docker-compose up -d grafana
-```
-
-## 5. Verify the Stack
-
-Check Telegraf Logs
-```sh
-docker-compose logs telegraf
-```
-Check InfluxDB 3 Logs & See Telegraf generated Tables
+Start InfluxDB first and generate an operator token:
 
 ```sh
-docker-compose logs influxdb3-core
-docker-compose exec influxdb3-core influxdb3 query "SHOW TABLES" --database local_system --token REPLACE_WITH_YOUR_TOKEN_STRING
+docker compose up -d influxdb3-core
+docker compose exec influxdb3-core influxdb3 create token --admin
 ```
 
-## 6. Setup & View Grafana Dashboard
+Copy the token output.
 
-- Open localhost:3000 from your browser 
-- Login with credentials from .env (default: admin/admin)
-- Add Data Source : 
-  - Type: InfluxDB
-  - Language : SQL
-  - Database: Paste the string value for INFLUXDB_BUCKET enviornment variable from your .env file
-  - URL: http://influxdb3-core:8181 for connecting to InfluxDB 3 Core 
-  - URL: http://influxdb3-enterprise:8181 for connecting to InfluxDB 3 Enterprise
-  - Dataabse: Find this inside the .env file (bucker name is same as database name)
-  - Token: Paste the string value for INFLUXDB_TOKEN enviornment variable from your .env file and toggle **Insecure Connection to ON**
-- Add Data Visualization : Dashboards > Create Dashboard - Add Visualization > Select Data Source > InfluxDB_3_Core 
-- In the query 'builder' paste and run the following SQL query to see the visualization of the data collected via Telegraf, written to InfluxDB 3.
+### 3. Configure the `.env` file
+
+Open [.env](.env) and fill in your values:
+
+```env
+# InfluxDB
+INFLUXDB_TOKEN=<paste token from step 2>
+INFLUXDB_BUCKET=local_system
+INFLUXDB_NODE_ID=node0
+
+# MQTT Broker (EMQX Cloud or your broker)
+MQTT_BROKER_HOST=ssl://<your-broker-host>
+MQTT_BROKER_PORT=8883
+MQTT_USERNAME=<your-username>
+MQTT_PASSWORD=<your-password>
+
+# Grafana
+GRAFANA_PORT=3000
+GRAFANA_ADMIN_USER=admin
+GRAFANA_ADMIN_PASSWORD=admin
+```
+
+### 4. Start the full stack
+
+```sh
+docker compose up -d
+```
+
+### 5. Verify services are running
+
+```sh
+docker compose ps
+docker compose logs telegraf
+```
+
+---
+
+## Accessing the Services
+
+| Service | URL | Credentials |
+|---------|-----|-------------|
+| Grafana | http://localhost:3000 | From `.env` (default: admin/admin) |
+| InfluxDB 3 Explorer | http://localhost:8888 | No login — connect to `http://influxdb3-core:8181` with your token |
+| InfluxDB 3 API | http://localhost:8181 | Bearer token from `.env` |
+
+---
+
+## Grafana Setup
+
+1. Open `http://localhost:3000` and log in
+2. Go to **Connections > Data Sources > Add new**
+3. Select **InfluxDB**, configure:
+   - Query language: **SQL**
+   - URL: `http://influxdb3-core:8181`
+   - Database: `local_system`
+   - Token: value of `INFLUXDB_TOKEN` from `.env`
+   - Toggle **Insecure Connection: ON**
+4. Save and test the connection
+
+Example SQL query for IXON machine data:
+
 ```sql
-SELECT "cpu", "usage_user", "time" FROM "cpu" WHERE "time" >= $__timeFrom AND "time" <= $__timeTo AND "cpu" = 'cpu0'
+SELECT time, name, value_float, value_string
+FROM ixon_data
+WHERE time >= $__timeFrom AND time <= $__timeTo
+ORDER BY time DESC
 ```
-![TIG Stack](https://github.com/InfluxCommunity/TIG-Stack-using-InfluxDB-3-Core/blob/main/Grafana_screenshot.png)
 
-## 7. Stopping the TIG Stack & Removing Data
+---
 
-### Stop Services
+## InfluxDB 3 Explorer Setup
+
+1. Open `http://localhost:8888`
+2. Go to **Configure > Servers** and add a new server:
+   - URL: `http://influxdb3-core:8181`
+   - Token: value of `INFLUXDB_TOKEN` from `.env`
+3. Use **Data Explorer** to write and run SQL queries against your data
+
+---
+
+## Telegraf Inputs
+
+| Input | Data |
+|-------|------|
+| `mqtt_consumer` | IXON PLC tags via EMQX — table: `ixon_data`, errors routed to `ixon_errors` |
+| `cpu` | Host/container CPU metrics |
+| `mem` | Memory usage |
+| `disk` | Disk usage on `/` |
+| `diskio` | Disk I/O (sda, sdb, nvme0n1) |
+| `net` | Network interfaces (eth*, en*) |
+| `system` | System uptime and load |
+
+---
+
+## Stopping the Stack
+
 ```sh
-docker-compose down
+# Stop services (data is preserved)
+docker compose down
+
+# Stop and delete all data volumes
+docker compose down -v
 ```
-### Stop and Remove Volumes (Destroys All Data)
-```sh
-docker-compose down -v
+
+---
+
+## Project Structure
+
+```
+.
+├── docker-compose.yml       # All services: InfluxDB3, Telegraf, Explorer, Grafana
+├── .env                     # Environment variables (tokens, credentials)
+├── telegraf/
+│   └── telegraf.conf        # Telegraf inputs, processors, and output config
+└── docs/                    # Screenshots
 ```
