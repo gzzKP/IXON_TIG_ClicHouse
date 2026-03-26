@@ -100,8 +100,8 @@ The following tags are logged from the CompactLogix PLC every 10 seconds:
 ### 1. Clone the repository
 
 ```sh
-git clone https://github.com/gzzKP/IXON_TIG_ClicHouse.git
-cd IXON_TIG_ClicHouse
+git clone https://github.com/gzzKP/IXON_TIG_.git
+cd IXON_TIG_
 ```
 
 ### 2. Generate the InfluxDB admin token
